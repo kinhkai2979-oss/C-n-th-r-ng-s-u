@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Cần Thủ Rừng Sâu 3D</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1d19; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #fff; }
+    #game-canvas { display: block; width: 100vw; height: 100vh; }
+    .top-bar { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; }
+    .pill { background: rgba(10, 22, 20, 0.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.18); padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+    .bottom-hud { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 14px; right: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; z-index: 10; }
+    .status-badge { background: rgba(10, 25, 22, 0.78); border: 1px solid rgba(94, 234, 212, 0.35); padding: 5px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+    .hud-card { width: 100%; max-width: 420px; background: rgba(12, 24, 26, 0.68); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.15); border-radius: 16px; padding: 12px 14px; }
+    .row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+    .row.small { margin-top: 8px; margin-bottom: 4px; font-size: 12px; color: #cbd5e1; }
+    .tension-bar { position: relative; height: 10px; border-radius: 999px; background: linear-gradient(90deg, #ef4444 0%, #facc15 22%, #10b981 50%, #facc15 78%, #ef4444 100%); }
+    .tension-marker { position: absolute; top: -3px; left: 50%; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px #fff; transform: translateX(-50%); }
+    .stamina-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .stamina-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #38bdf8, #2dd4bf); }
+    .action-btn { width: 84px; height: 84px; border-radius: 50%; border: 2px solid rgba(153,246,228,0.85); background: radial-gradient(circle at 30% 30%, rgba(45,212,191,0.88), rgba(13,148,136,0.7)); color: #fff; font-size: 13px; font-weight: 700; box-shadow: 0 0 22px rgba(45,212,191,0.55); cursor: pointer; }
+    .action-btn:active { transform: scale(0.94); }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div class="top-bar">
+    <div class="pill">💰 <span id="money">1.500.000đ</span></div>
+    <div class="pill" id="model-status">Nền núi dự phòng</div>
+  </div>
+  <div class="bottom-hud">
+    <div class="status-badge" id="status-text">Sẵn sàng thả câu</div>
+    <div class="hud-card">
+      <div class="row"><span id="fish-action">Giữa hồ • 0.0m</span><span id="tension-text">Căng 0% • Cong 0%</span></div>
+      <div class="tension-bar"><div class="tension-marker" id="tension-marker"></div></div>
+      <div class="row small"><span>Thể lực cá</span><span id="stamina-text">100%</span></div>
+      <div class="stamina-bar"><div class="stamina-fill" id="stamina-fill"></div></div>
+    </div>
+    <button class="action-btn" id="action-btn">THẢ CÂU</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9bc4b8);
+    scene.fog = new THREE.FogExp2(0x8cb8aa, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+    camera.position.set(0, 2.0, 6.6);
+    camera.lookAt(0, 1.35, -14);
+
+    scene.add(new THREE.HemisphereLight(0xeefaf4, 0x20382e, 1.35));
+    const sun = new THREE.DirectionalLight(0xfff5dc, 1.9);
+    sun.position.set(12, 24, 12);
+    scene.add(sun);
+
+    // Bầu trời gradient
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 16; skyCanvas.height = 256;
+    const sctx = skyCanvas.getContext('2d');
+    const grad = sctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, '#4f8296');
+    grad.addColorStop(0.55, '#a7cfc2');
+    grad.addColorStop(1, '#dcebe4');
+    sctx.fillStyle = grad; sctx.fillRect(0, 0, 16, 256);
+    const skyTex = new THREE.CanvasTexture(skyCanvas);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(140, 24, 16),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false })
+    );
+    scene.add(skyDome);
+
+    // Dãy núi đá vôi quanh hồ
+    const rng = (seed) => { let x = Math.sin(seed) * 10000; return x - Math.floor(x); };
+    for (let i = 0; i < 28; i++) {
+      const angle = (i / 28) * Math.PI * 2;
+      const dist = 34 + rng(i + 1) * 14;
+      const h = 11 + rng(i + 50) * 15;
+      const r = 6 + rng(i + 90) * 7;
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(r, h, 7),
+        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0x2c593d : 0x386b48, roughness: 0.92 })
+      );
+      cone.position.set(Math.cos(angle) * dist, h * 0.42 - 1, Math.sin(angle) * dist - 6);
+      scene.add(cone);
+    }
+
+    // Mặt nước
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(180, 180),
+      new THREE.MeshStandardMaterial({ color: 0x1e564a, roughness: 0.22, metalness: 0.25 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    scene.add(water);
+
+    // Bến gỗ + cọc trái
+    const dock = new THREE.Mesh(
+      new THREE.BoxGeometry(8, 0.28, 3.8),
+      new THREE.MeshStandardMaterial({ color: 0x6f5036, roughness: 0.85 })
+    );
+    dock.position.set(0, 0.45, 5.5);
+    scene.add(dock);
+
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.3, 2.2, 12),
+      new THREE.MeshStandardMaterial({ color: 0x4e3522, roughness: 0.9 })
+    );
+    post.position.set(-2.3, 1.35, 4.7);
+    scene.add(post);
+
+    // Cần câu tím POV
+    const rodCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(1.15, 1.15, 5.1),
+      new THREE.Vector3(1.05, 1.85, 3.1),
+      new THREE.Vector3(0.65, 2.45, 0.8),
+      new THREE.Vector3(0.15, 2.25, -1.6)
+    ]);
+    const rod = new THREE.Mesh(
+      new THREE.TubeGeometry(rodCurve, 20, 0.032, 8, false),
+      new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.3, metalness: 0.45 })
+    );
+    scene.add(rod);
+
+    // Dây câu
+    const lineGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(0.15, 2.25, -1.6),
+      new THREE.Vector3(0, 0.05, -7.5)
+    ]);
+    const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf8fafc }));
+    scene.add(line);
+
+    // Thử nạp crocodile.glb nếu có
+    let crocModel = null, crocMixer = null;
+    const statusModel = document.getElementById('model-status');
+    new GLTFLoader().load(
+      'assets/models/crocodile.glb',
+      (gltf) => {
+        crocModel = gltf.scene;
+        crocModel.scale.setScalar(1.4);
+        crocModel.position.set(0, 0.05, -7.5);
+        scene.add(crocModel);
+        statusModel.textContent = 'Đã nạp Cá Sấu 3D';
+        if (gltf.animations?.length) {
+          crocMixer = new THREE.AnimationMixer(crocModel);
+          crocMixer.clipAction(gltf.animations[0]).play();
+        }
+      },
+      undefined,
+      () => { statusModel.textContent = 'Chưa có crocodile.glb'; }
+    );
+
+    const btn = document.getElementById('action-btn');
+    const statusText = document.getElementById('status-text');
+    const marker = document.getElementById('tension-marker');
+    const tensionText = document.getElementById('tension-text');
+    const staminaFill = document.getElementById('stamina-fill');
+    const staminaText = document.getElementById('stamina-text');
+
+    let state = 'idle', tension = 50, stamina = 100;
+    btn.addEventListener('click', () => {
+      if (state === 'idle') {
+        state = 'hooked'; stamina = 100; tension = 48;
+        statusText.textContent = 'Cá đang mắc câu • Giữ nhịp!';
+        btn.textContent = 'NÂNG';
+      } else {
+        tension = Math.min(95, tension + 12);
+        stamina = Math.max(0, stamina - 10);
+        if (stamina <= 0) {
+          state = 'idle';
+          statusText.textContent = 'Kéo thành công Boss 250kg!';
+          btn.textContent = 'THẢ CÂU';
+        }
+      }
+    });
+
+    const clock = new THREE.Clock();
+    (function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      if (crocMixer) crocMixer.update(dt);
+      const bend = state === 'hooked' ? Math.sin(clock.elapsedTime * 8) * 0.35 : 0;
+      const tipY = 2.25 + bend;
+      rod.position.y = bend * 0.25;
+      line.geometry.setFromPoints([
+        new THREE.Vector3(0.15, tipY, -1.6),
+        new THREE.Vector3(Math.sin(clock.elapsedTime * 3) * 0.4, 0.05, -7.5)
+      ]);
+
+      if (state === 'hooked') {
+        tension = Math.max(15, tension - dt * 15 + Math.sin(clock.elapsedTime * 4) * 0.35);
+        if (crocModel) crocModel.position.y = 0.05 + Math.sin(clock.elapsedTime * 9) * 0.14;
+      } else { tension = 50; }
+      marker.style.left = `${tension}%`;
+      tensionText.textContent = `Căng ${Math.round(tension)}% • Cong ${Math.round(tension * 0.9)}%`;
+      staminaFill.style.width = `${stamina}%`;
+      staminaText.textContent = `${Math.round(stamina)}%`;
+      renderer.render(scene, camera);
+    })();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
